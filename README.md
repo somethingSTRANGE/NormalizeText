@@ -38,6 +38,7 @@ normalize-text <target> [<target> ...] [options]
 | `--eol <ignore\|lf\|crlf>` | Line ending handling. Default: `lf`. |
 | `--bom <ignore\|strip\|force>` | BOM handling. Default: `strip`. |
 | `--output <path>` | Write output here instead of in place. A file path for a single input file, or a directory when normalizing multiple files. |
+| `--preserve-timestamps` | Keep each modified file's original created and modified times (see below). Also applies to `--output` copies. |
 | `--no-backups` | Disable the automatic backup (see below). |
 | `--no-color` | Disable ANSI color in the summary. Also honors the `NO_COLOR` environment variable; color is off automatically when output isn't a terminal. |
 | `--silent`, `--quiet` | Suppress warnings and the summary. |
@@ -61,7 +62,18 @@ normalize-text notes.txt --output out\notes.txt
 
 # Run quietly (e.g. from a script), suppressing warnings and the summary
 normalize-text C:\path\to\project --silent
+
+# Normalize an old project without making every file look freshly edited
+normalize-text C:\path\to\old-project --preserve-timestamps
 ```
+
+## Preserving timestamps
+
+By default, a file that gets rewritten gets a new modified time, like any other edit. With `--preserve-timestamps`, each written file keeps its original created and modified times instead (last-access time isn't touched). This is useful when a file's date in Explorer is your main clue to how old it really is, or when comparing old copies of a project. A BOM or line-ending change doesn't change what the file says, so its date shouldn't suggest it was edited.
+
+Files that are already conformant are never rewritten, so their timestamps are untouched either way.
+
+One caveat: tools that decide whether a file changed by looking only at its size and modified time (rsync's quick check, some folder-compare modes) can miss a change that kept both the same. Stripping or adding a BOM, or converting CRLF to LF, always changes a file's size, so those are still noticed. The exception is a file whose only line endings are lone CRs (classic Mac style). Converting those to LF replaces one byte with another, so the size stays the same.
 
 ## What gets skipped
 
@@ -77,7 +89,7 @@ Whenever `--output` isn't specified, `normalize-text` backs up each file it's ab
 %LocalAppData%\Strange\NormalizeText\Backup\<yyyy-MM-dd HHmmss-fff>\
 ```
 
-A dropped folder's subfolder structure is preserved under that timestamped backup folder. Files that are already conformant (no BOM, already LF) are left completely untouched — not rewritten, not backed up. Use `--no-backups` to skip this entirely.
+A dropped folder's subfolder structure is preserved under that timestamped backup folder, and each backup keeps the original file's created and modified times, whether or not `--preserve-timestamps` is used. Files that are already conformant (no BOM, already LF) are left completely untouched — not rewritten, not backed up. Use `--no-backups` to skip this entirely.
 
 ### Example output
 
@@ -110,6 +122,8 @@ Summary:
 ## Drag-and-drop support
 
 Dragging files or folders onto the executable in Explorer (or a desktop shortcut) opens a standalone console window showing the results. The window will remain open until dismissed.
+
+Dropping onto the executable always uses the default options. To drop with different options, make a shortcut whose target includes them (e.g. `normalize-text.exe --preserve-timestamps`). Explorer adds the dropped paths after the shortcut's own arguments. Put that shortcut in your Send To folder (type `shell:sendto` into Explorer's address bar) and you can right-click any selection of files and folders and choose **Send To → Normalize Text**.
 
 ## Building & testing
 

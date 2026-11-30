@@ -11,6 +11,10 @@ using NormalizeText.Core;
 
 public class FileProcessorTests
 {
+    private static readonly DateTime oldCreationTime = new(2015, 3, 4, 5, 6, 7, DateTimeKind.Utc);
+
+    private static readonly DateTime oldWriteTime = new(2018, 9, 10, 11, 12, 13, DateTimeKind.Utc);
+
     private string backupRoot = null!;
 
     private string tempDir = null!;
@@ -345,6 +349,22 @@ public class FileProcessorTests
     }
 
     [Test]
+    public void Run_SingleFile_NoOutput_BackupKeepsOriginalTimestamps()
+    {
+        var file = Path.Combine(this.tempDir, "a.txt");
+        File.WriteAllText(file, "hello\r\n");
+        SetTimestamps(file, oldCreationTime, oldWriteTime);
+        var fixedTimestamp = new DateTime(2026, 1, 2, 3, 4, 5, 678);
+
+        var processor = new FileProcessor(new NormalizationOptions(), this.backupRoot, () => fixedTimestamp);
+        processor.Run([file], outputPath: null);
+
+        var backup = Path.Combine(this.backupRoot, "2026-01-02 030405-678", "a.txt");
+        Assert.That(File.GetCreationTimeUtc(backup), Is.EqualTo(oldCreationTime));
+        Assert.That(File.GetLastWriteTimeUtc(backup), Is.EqualTo(oldWriteTime));
+    }
+
+    [Test]
     public void Run_SingleFile_NoOutput_NormalizesInPlace()
     {
         var file = Path.Combine(this.tempDir, "a.txt");
@@ -359,6 +379,35 @@ public class FileProcessorTests
         Assert.That(outcome.Stats.BomsChanged, Is.EqualTo(1));
         Assert.That(outcome.Stats.EolsChanged, Is.EqualTo(1));
         Assert.That(File.ReadAllText(file), Is.EqualTo("line1\nline2\n"));
+    }
+
+    [Test]
+    public void Run_SingleFile_NoOutput_PreserveTimestamps_KeepsOriginalTimestamps()
+    {
+        var file = Path.Combine(this.tempDir, "a.txt");
+        File.WriteAllText(file, "hello\r\n");
+        SetTimestamps(file, oldCreationTime, oldWriteTime);
+
+        var processor = new FileProcessor(new NormalizationOptions(), this.backupRoot);
+        var outcome = processor.Run([file], outputPath: null, preserveTimestamps: true);
+
+        Assert.That(outcome.Stats.FilesModified, Is.EqualTo(1));
+        Assert.That(File.ReadAllText(file), Is.EqualTo("hello\n"));
+        Assert.That(File.GetCreationTimeUtc(file), Is.EqualTo(oldCreationTime));
+        Assert.That(File.GetLastWriteTimeUtc(file), Is.EqualTo(oldWriteTime));
+    }
+
+    [Test]
+    public void Run_SingleFile_NoOutput_WithoutPreserveTimestamps_UpdatesLastWriteTime()
+    {
+        var file = Path.Combine(this.tempDir, "a.txt");
+        File.WriteAllText(file, "hello\r\n");
+        SetTimestamps(file, oldCreationTime, oldWriteTime);
+
+        var processor = new FileProcessor(new NormalizationOptions(), this.backupRoot);
+        processor.Run([file], outputPath: null);
+
+        Assert.That(File.GetLastWriteTimeUtc(file), Is.GreaterThan(oldWriteTime), "opt-in only: default updates mtime");
     }
 
     [Test]
@@ -411,6 +460,22 @@ public class FileProcessorTests
     }
 
     [Test]
+    public void Run_SingleFile_WithOutput_PreserveTimestamps_CopiesSourceTimestamps()
+    {
+        var file = Path.Combine(this.tempDir, "a.txt");
+        File.WriteAllText(file, "hello\r\n");
+        SetTimestamps(file, oldCreationTime, oldWriteTime);
+        var outFile = Path.Combine(this.tempDir, "out.txt");
+
+        var processor = new FileProcessor(new NormalizationOptions(), this.backupRoot);
+        processor.Run([file], outFile, preserveTimestamps: true);
+
+        Assert.That(File.ReadAllText(outFile), Is.EqualTo("hello\n"));
+        Assert.That(File.GetCreationTimeUtc(outFile), Is.EqualTo(oldCreationTime));
+        Assert.That(File.GetLastWriteTimeUtc(outFile), Is.EqualTo(oldWriteTime));
+    }
+
+    [Test]
     public void Run_TargetDoesNotExist_FailsWithClearError()
     {
         var processor = new FileProcessor(new NormalizationOptions());
@@ -440,5 +505,11 @@ public class FileProcessorTests
         {
             Directory.Delete(this.backupRoot, recursive: true);
         }
+    }
+
+    private static void SetTimestamps(string path, DateTime creationUtc, DateTime lastWriteUtc)
+    {
+        File.SetCreationTimeUtc(path, creationUtc);
+        File.SetLastWriteTimeUtc(path, lastWriteUtc);
     }
 }

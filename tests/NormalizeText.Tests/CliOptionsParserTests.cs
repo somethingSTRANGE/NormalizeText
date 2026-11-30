@@ -95,6 +95,14 @@ public class CliOptionsParserTests
     }
 
     [Test]
+    public void Parse_PreserveTimestampsFlag_SetsPreserveTimestamps()
+    {
+        var result = CliOptionsParser.Parse(["file.txt", "--preserve-timestamps"]);
+
+        Assert.That(result.Options!.PreserveTimestamps, Is.True);
+    }
+
+    [Test]
     public void Parse_SilentAndQuiet_BothSetSilentFlag()
     {
         Assert.That(CliOptionsParser.Parse(["file.txt", "--silent"]).Options!.Silent, Is.True);
@@ -114,6 +122,7 @@ public class CliOptionsParserTests
         Assert.That(result.Options!.Silent, Is.False);
         Assert.That(result.Options!.NoBackups, Is.False);
         Assert.That(result.Options!.NoColor, Is.False);
+        Assert.That(result.Options!.PreserveTimestamps, Is.False);
     }
 
     [Test]

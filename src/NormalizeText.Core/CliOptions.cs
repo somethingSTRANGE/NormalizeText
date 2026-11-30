@@ -14,4 +14,5 @@ public sealed record CliOptions(
     string? OutputPath,
     bool Silent,
     bool NoBackups,
-    bool NoColor);
+    bool NoColor,
+    bool PreserveTimestamps);

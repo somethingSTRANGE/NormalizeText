@@ -50,7 +50,8 @@ public static class CliOptionsParser
                 state.OutputPath,
                 state.Silent,
                 state.NoBackups,
-                state.NoColor));
+                state.NoColor,
+                state.PreserveTimestamps));
     }
 
     private static CliParseResult? ParseArgument(string[] args, ref int i, ParserState state)
@@ -80,6 +81,10 @@ public static class CliOptionsParser
 
             case "--no-color":
                 state.NoColor = true;
+                return null;
+
+            case "--preserve-timestamps":
+                state.PreserveTimestamps = true;
                 return null;
 
             case "--eol":
@@ -208,6 +213,8 @@ public static class CliOptionsParser
         public bool NoColor { get; set; }
 
         public string? OutputPath { get; set; }
+
+        public bool PreserveTimestamps { get; set; }
 
         public bool Silent { get; set; }
 

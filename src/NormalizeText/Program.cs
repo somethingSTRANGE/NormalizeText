@@ -105,6 +105,8 @@ internal static class Program
         writer.WriteLine("  --output <path>             Write output here instead of in-place.");
         writer.WriteLine("                              A file path for a single input file, or a");
         writer.WriteLine("                              directory when normalizing multiple files.");
+        writer.WriteLine("  --preserve-timestamps       Keep each modified file's original created and");
+        writer.WriteLine("                              modified times (also applies to --output copies).");
         writer.WriteLine("  --no-backups                Disable the automatic backup described below.");
         writer.WriteLine("  --no-color                  Disable ANSI color in the summary. Also honors");
         writer.WriteLine("                              the NO_COLOR env var; color is off automatically");
@@ -126,7 +128,8 @@ internal static class Program
         writer.WriteLine("overwritten in place, under:");
         writer.WriteLine("  %LocalAppData%\\Strange\\NormalizeText\\Backup\\<yyyy-MM-dd HHmmss-fff>\\");
         writer.WriteLine("A dropped folder's subfolder structure is preserved under that timestamped");
-        writer.WriteLine("backup folder. Use --no-backups to skip this.");
+        writer.WriteLine("backup folder, and each backup keeps the original file's created and modified");
+        writer.WriteLine("times. Use --no-backups to skip this.");
         writer.WriteLine();
         writer.WriteLine("When run from a freshly opened console (e.g. dragging files onto the exe in");
         writer.WriteLine("Explorer), the window waits for a keypress before closing so the summary above");
@@ -308,7 +311,7 @@ internal static class Program
     {
         var normalizationOptions = new NormalizationOptions(options.BomHandling, options.EolHandling);
         var processor = new FileProcessor(normalizationOptions);
-        var outcome = processor.Run(options.Targets, options.OutputPath, options.NoBackups);
+        var outcome = processor.Run(options.Targets, options.OutputPath, options.NoBackups, options.PreserveTimestamps);
 
         if (!outcome.Success)
         {

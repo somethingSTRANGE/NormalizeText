@@ -18,7 +18,20 @@ public sealed class FileProcessor(
 
     private readonly Func<DateTime> clock = clockOverride ?? (() => DateTime.Now);
 
-    public FileRunOutcome Run(IReadOnlyList<string> targets, string? outputPath, bool disableBackups = false)
+    /// <summary>Resolves <paramref name="targets"/> to files and normalizes each one.</summary>
+    /// <param name="targets">File and/or folder paths; folders are walked recursively.</param>
+    /// <param name="outputPath">Where to write output, or <see langword="null"/> to normalize in
+    ///     place.</param>
+    /// <param name="disableBackups">Skip the automatic backup of in-place modified files.</param>
+    /// <param name="preserveTimestamps">Give every written file the source file's original
+    ///     creation and last-write times, instead of the time of this run. Backups always keep
+    ///     the original timestamps, regardless of this flag.</param>
+    /// <returns>The run's outcome and statistics.</returns>
+    public FileRunOutcome Run(
+        IReadOnlyList<string> targets,
+        string? outputPath,
+        bool disableBackups = false,
+        bool preserveTimestamps = false)
     {
         var resolveResult = ResolveFiles(targets);
         if (resolveResult.Error is not null)
@@ -35,7 +48,11 @@ public sealed class FileProcessor(
 
         EnsureOutputDirectoryExists(outputPath, files.Count);
 
-        var needsBackup = !disableBackups && outputPath is null;
+        var settings = new RunSettings(
+            files.Count,
+            outputPath,
+            NeedsBackup: !disableBackups && outputPath is null,
+            preserveTimestamps);
         var state = new RunState
             {
                 Stats =
@@ -46,7 +63,7 @@ public sealed class FileProcessor(
 
         foreach (var file in files)
         {
-            this.ProcessFile(file, files.Count, outputPath, needsBackup, state);
+            this.ProcessFile(file, settings, state);
         }
 
         return FileRunOutcome.Ok(
@@ -57,7 +74,17 @@ public sealed class FileProcessor(
             state.BackupDirectory);
     }
 
-    private static void BackUpOriginalFile(ResolvedFile file, string backupDirectory, byte[] originalContent)
+    /// <summary>Writes <paramref name="originalContent"/> to the backup session directory and
+    ///     stamps it with the original file's timestamps.</summary>
+    /// <remarks>A backup should be a faithful copy of the original, timestamps included - not a
+    ///     file that looks like it was created at the moment of the run. Applied
+    ///     unconditionally, independent of <c>--preserve-timestamps</c>, which only governs the
+    ///     normalized output.</remarks>
+    private static void BackUpOriginalFile(
+        ResolvedFile file,
+        string backupDirectory,
+        byte[] originalContent,
+        FileTimestamps originalTimestamps)
     {
         var relative = Path.GetRelativePath(file.Root, file.Path);
         var backupPath = Path.Combine(backupDirectory, relative);
@@ -68,6 +95,7 @@ public sealed class FileProcessor(
         }
 
         File.WriteAllBytes(backupPath, originalContent);
+        originalTimestamps.ApplyTo(backupPath);
     }
 
     private static string DefaultBackupRootDirectory()
@@ -231,7 +259,7 @@ public sealed class FileProcessor(
         return sessionDirectory;
     }
 
-    private void ProcessFile(ResolvedFile file, int fileCount, string? outputPath, bool needsBackup, RunState state)
+    private void ProcessFile(ResolvedFile file, RunSettings settings, RunState state)
     {
         state.Stats.FilesProcessed++;
 
@@ -261,20 +289,12 @@ public sealed class FileProcessor(
         // different location entirely (a copy is expected there even if the content needed no
         // fixing). When processing in place, a file that's already conformant is left completely
         // untouched - no rewrite, no backup, no mtime change.
-        if (!changed && outputPath is null)
+        if (!changed && settings.OutputPath is null)
         {
             return;
         }
 
-        var written = this.TryWriteNormalizedFile(
-            file,
-            fileCount,
-            outputPath,
-            needsBackup,
-            changed,
-            content,
-            result,
-            state);
+        var written = this.TryWriteNormalizedFile(file, settings, changed, content, result, state);
         if (!written || !changed)
         {
             return;
@@ -285,9 +305,7 @@ public sealed class FileProcessor(
 
     private bool TryWriteNormalizedFile(
         ResolvedFile file,
-        int fileCount,
-        string? outputPath,
-        bool needsBackup,
+        RunSettings settings,
         bool changed,
         byte[] content,
         NormalizationResult result,
@@ -295,14 +313,18 @@ public sealed class FileProcessor(
     {
         try
         {
-            if (needsBackup && changed)
+            // Captured before anything is written: once an in-place overwrite happens, the
+            // original last-write time is gone.
+            var originalTimestamps = FileTimestamps.Read(file.Path);
+
+            if (settings.NeedsBackup && changed)
             {
                 state.BackupDirectory ??= this.CreateBackupSessionDirectory();
-                BackUpOriginalFile(file, state.BackupDirectory, content);
+                BackUpOriginalFile(file, state.BackupDirectory, content, originalTimestamps);
                 state.Stats.FilesBackedUp++;
             }
 
-            var destination = ResolveDestination(file, outputPath, fileCount);
+            var destination = ResolveDestination(file, settings.OutputPath, settings.FileCount);
             var destinationDir = Path.GetDirectoryName(destination);
             if (!string.IsNullOrEmpty(destinationDir) && !Directory.Exists(destinationDir))
             {
@@ -310,6 +332,12 @@ public sealed class FileProcessor(
             }
 
             File.WriteAllBytes(destination, result.OutputBytes!);
+
+            if (settings.PreserveTimestamps)
+            {
+                originalTimestamps.ApplyTo(destination);
+            }
+
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -329,6 +357,26 @@ public sealed class FileProcessor(
 
         public RunStats Stats { get; } = new();
     }
+
+    /// <summary>A file's creation and last-write times, in UTC.</summary>
+    /// <remarks>Last-access time is deliberately not included: it mostly tracks reads, Windows
+    ///     often doesn't maintain it at all, and it says nothing about a file's age.</remarks>
+    private readonly record struct FileTimestamps(DateTime CreationTimeUtc, DateTime LastWriteTimeUtc)
+    {
+        public static FileTimestamps Read(string path)
+        {
+            return new FileTimestamps(File.GetCreationTimeUtc(path), File.GetLastWriteTimeUtc(path));
+        }
+
+        public void ApplyTo(string path)
+        {
+            File.SetCreationTimeUtc(path, this.CreationTimeUtc);
+            File.SetLastWriteTimeUtc(path, this.LastWriteTimeUtc);
+        }
+    }
+
+    /// <summary>Per-run settings that stay fixed across every file in the batch.</summary>
+    private sealed record RunSettings(int FileCount, string? OutputPath, bool NeedsBackup, bool PreserveTimestamps);
 
     private sealed record ResolvedFile(string Path, string Root);
 }
