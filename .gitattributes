@@ -1,0 +1,4 @@
+# Store and check out every text file with LF line endings, on every platform,
+# regardless of each machine's core.autocrlf setting. Git decides which files
+# are text; binary files are left alone.
+* text=auto eol=lf
